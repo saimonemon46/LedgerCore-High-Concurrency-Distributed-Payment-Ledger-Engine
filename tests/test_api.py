@@ -234,6 +234,7 @@ class TestTransfersEndpoint:
         data1 = res1.json()
         tx_id1 = data1["transaction_id"]
         assert data1["from_balance_after"] == "400.00"
+        assert not data1["metadata"].get("replayed")
 
         # Duplicate retry with same key: Returns cached receipt, ZERO secondary debit
         res2 = client.post("/api/v1/transfers", json=transfer_payload, headers=headers)
@@ -241,6 +242,7 @@ class TestTransfersEndpoint:
         data2 = res2.json()
         assert data2["transaction_id"] == tx_id1
         assert data2["from_balance_after"] == "400.00"
+        assert data2["metadata"]["replayed"] is True
 
         # Verify Alice's balance in storage is still exactly $400.00
         bal = client.get("/api/v1/accounts/ACC-A/balance").json()
