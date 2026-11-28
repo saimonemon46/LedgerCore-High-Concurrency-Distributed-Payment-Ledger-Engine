@@ -143,7 +143,11 @@ class AsyncExecuteTransferUseCase:
                 await idemp_session.commit()
 
             if not acquired and cached_payload is not None:
-                return TransferResult.from_dict(cached_payload)
+                replayed_payload = dict(cached_payload)
+                replayed_meta = dict(replayed_payload.get("metadata") or {})
+                replayed_meta["replayed"] = True
+                replayed_payload["metadata"] = replayed_meta
+                return TransferResult.from_dict(replayed_payload)
 
         # 5. Execute Atomic Unit of Work
         async with self.uow as uow:
@@ -171,20 +175,22 @@ class AsyncExecuteTransferUseCase:
                 # State transition: INITIATED -> LOCKED
                 state_machine.transition_to(TransactionState.LOCKED)
 
+                apply_fee = has_fee and fee_account is not None
+
                 # Total debit required from sender
-                total_debit = transfer_amount.add(fee) if has_fee else transfer_amount
+                total_debit = transfer_amount.add(fee) if apply_fee else transfer_amount
 
                 # Domain operations with invariant enforcement
                 sender.debit(total_debit)
                 receiver.credit(transfer_amount)
-                if fee_account is not None and has_fee:
+                if apply_fee and fee_account is not None:
                     fee_account.credit(fee)
 
                 # 6. Build double-entry ledger entries
                 now = time.time()
                 debit_entry_id = str(uuid.uuid4())
                 credit_entry_id = str(uuid.uuid4())
-                fee_entry_id = str(uuid.uuid4()) if has_fee else None
+                fee_entry_id = str(uuid.uuid4()) if apply_fee else None
 
                 entry_debit = LedgerEntry.create_debit(
                     entry_id=debit_entry_id,
